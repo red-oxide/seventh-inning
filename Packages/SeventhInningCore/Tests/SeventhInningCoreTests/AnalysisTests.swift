@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+// SPDX-License-Identifier: MPL-2.0
+
+import XCTest
+
+@testable import SeventhInningCore
+
+final class AnalysisTests: XCTestCase {
+  private var calendar: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    return c
+  }()
+
+  private let day0 = Date(timeIntervalSince1970: 1_767_225_600)  // 2026-01-01 00:00 UTC
+
+  private func date(_ day: Double, hour: Double = 7) -> Date {
+    day0.addingTimeInterval(day * 86_400 + hour * 3_600)
+  }
+
+  private func assertWeights(
+    _ ms: [Milestone], _ expected: [Double], file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(ms.count, expected.count, file: file, line: line)
+    for (m, e) in zip(ms, expected) {
+      XCTAssertEqual(m.targetKilograms, e, accuracy: 1e-9, file: file, line: line)
+    }
+  }
+
+  func testUnitConversionRoundTrips() {
+    XCTAssertEqual(
+      WeightUnit.pounds.fromKilograms(WeightUnit.pounds.toKilograms(200)), 200, accuracy: 1e-9)
+    XCTAssertEqual(WeightUnit.pounds.toKilograms(1), 0.45359237, accuracy: 1e-12)
+  }
+
+  func testEarliestReadingPerDayWins() {
+    let samples = [
+      WeightSample(date: date(0, hour: 20), kilograms: 91),
+      WeightSample(date: date(0, hour: 6), kilograms: 90),
+      WeightSample(date: date(1, hour: 6), kilograms: 89.5),
+    ]
+    let daily = DailyValues.earliestPerDay(samples, calendar: calendar)
+    XCTAssertEqual(daily.map(\.value), [90, 89.5])
+  }
+
+  func testOtherMetricsSkipReadingsWithoutThem() {
+    let samples = [
+      WeightSample(date: date(0, hour: 6), kilograms: 90),
+      WeightSample(
+        date: date(0, hour: 7), kilograms: 90.2, bodyFatPercent: 24, leanKilograms: 68.5),
+      WeightSample(
+        date: date(1, hour: 6), kilograms: 89.8, bodyFatPercent: 23.8, leanKilograms: 68.4,
+        bmi: 27.1),
+    ]
+    XCTAssertEqual(
+      DailyValues.earliestPerDay(samples, metric: .bodyFat, calendar: calendar).map(\.value),
+      [24, 23.8])
+    XCTAssertEqual(
+      DailyValues.earliestPerDay(samples, metric: .leanMass, calendar: calendar).map(\.value),
+      [68.5, 68.4])
+    XCTAssertEqual(
+      DailyValues.earliestPerDay(samples, metric: .bmi, calendar: calendar).map(\.value), [27.1])
+  }
+
+  func testTrendOfConstantWeightIsFlat() {
+    let points = (0..<10).map { DataPoint(date: date(Double($0)), value: 80) }
+    XCTAssertTrue(Trend.smoothed(points).allSatisfy { abs($0.value - 80) < 1e-9 })
+  }
+
+  func testTrendMovesTenPercentAfterOneDay() {
+    let points = [DataPoint(date: date(0), value: 80), DataPoint(date: date(1), value: 90)]
+    XCTAssertEqual(Trend.smoothed(points).last!.value, 81, accuracy: 1e-9)
+  }
+
+  func testProjectionRecoversLinearSlope() throws {
+    // Losing 0.1 kg/day from 100 kg.
+    let points = (0..<21).map { DataPoint(date: date(Double($0)), value: 100 - 0.1 * Double($0)) }
+    let projection = try XCTUnwrap(Projection.fit(points, windowDays: 28))
+    XCTAssertEqual(projection.kilogramsPerDay, -0.1, accuracy: 1e-9)
+    XCTAssertEqual(projection.anchorKilograms, 98, accuracy: 1e-9)
+    let hit = try XCTUnwrap(projection.date(reaching: 95))
+    XCTAssertEqual(hit.timeIntervalSince(date(20)) / 86_400, 30, accuracy: 1e-6)
+    XCTAssertNil(projection.date(reaching: 105), "Moving away from a higher weight")
+  }
+
+  func testProjectionNeedsAWeekOfData() {
+    let points = (0..<4).map { DataPoint(date: date(Double($0)), value: 100 - Double($0)) }
+    XCTAssertNil(Projection.fit(points))
+  }
+
+  func testProgressMilestoneTargets() {
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [25, 50, 100])
+    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    assertWeights(ms, [95, 90, 80])
+    XCTAssertEqual(ms.last?.kind, .goal)
+  }
+
+  func testBodyWeightMilestonesStopAtGoal() {
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 88, milestoneMode: .bodyWeight,
+      milestonePercents: [5, 10, 15])
+    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    assertWeights(ms, [95, 90, 88])
+  }
+
+  func testGainGoalMilestones() {
+    let goal = Goal(
+      startDate: day0, startKilograms: 60, targetKilograms: 66, milestoneMode: .bodyWeight,
+      milestonePercents: [5])
+    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    XCTAssertEqual(ms.map(\.targetKilograms)[0], 63, accuracy: 1e-9)
+  }
+
+  func testReachedAndProjectedMilestones() throws {
+    let samples = (0..<30).map {
+      WeightSample(date: date(Double($0)), kilograms: 100 - 0.2 * Double($0))
+    }
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10, 50])
+    let analysis = WeightAnalysis(samples: samples, goal: goal, now: date(30), calendar: calendar)
+
+    let ten = analysis.milestones[0]  // 98 kg
+    XCTAssertTrue(ten.isReached)
+    XCTAssertNil(ten.projectedOn)
+
+    let half = analysis.milestones[1]  // 90 kg, not reached yet
+    XCTAssertFalse(half.isReached)
+    let projected = try XCTUnwrap(half.projectedOn)
+    // Last reading 94.2 kg on day 29, losing 0.2/day → 90 kg 21 days later.
+    XCTAssertEqual(projected.timeIntervalSince(date(29)) / 86_400, 21, accuracy: 1e-6)
+    XCTAssertEqual(analysis.nextMilestone?.id, half.id)
+  }
+
+  func testScheduleAheadOrBehind() throws {
+    let samples = (0..<30).map {
+      WeightSample(date: date(Double($0)), kilograms: 100 - 0.2 * Double($0))
+    }
+    // Goal hit projected on day 29 + 71 = day 100; target day 90 → 10 days behind.
+    let goal = Goal(startDate: day0, startKilograms: 100, targetKilograms: 80, targetDate: date(90))
+    let analysis = WeightAnalysis(samples: samples, goal: goal, now: date(30), calendar: calendar)
+    let schedule = try XCTUnwrap(analysis.schedule)
+    XCTAssertEqual(try XCTUnwrap(schedule.daysAhead), -10, accuracy: 1e-6)
+    XCTAssertLessThan(schedule.requiredKilogramsPerWeek, 0)
+  }
+
+  func testCompositionSplitsFatAndLean() throws {
+    let samples = [
+      WeightSample(date: date(0), kilograms: 100, leanKilograms: 70),
+      WeightSample(date: date(10), kilograms: 99),
+      WeightSample(date: date(30), kilograms: 95, leanKilograms: 69),
+    ]
+    let change = try XCTUnwrap(CompositionChange.since(day0, in: samples, calendar: calendar))
+    XCTAssertEqual(change.weightKilograms, -5, accuracy: 1e-9)
+    XCTAssertEqual(change.leanKilograms, -1, accuracy: 1e-9)
+    XCTAssertEqual(change.fatKilograms, -4, accuracy: 1e-9)
+  }
+
+  func testSnapshotProgressAndRemaining() throws {
+    let samples = (0..<30).map {
+      WeightSample(date: date(Double($0)), kilograms: 100 - 0.2 * Double($0))
+    }
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10, 50])
+    let analysis = WeightAnalysis(samples: samples, goal: goal, now: date(30), calendar: calendar)
+    let snap = try XCTUnwrap(
+      ProgressSnapshot(goal: goal, analysis: analysis, unit: .kilograms, now: date(30)))
+    let current = try XCTUnwrap(analysis.currentKilograms)
+    XCTAssertEqual(snap.progress, (100 - current) / 20, accuracy: 1e-9)
+    XCTAssertEqual(snap.remainingKilograms, 80 - current, accuracy: 1e-9)
+    XCTAssertEqual(snap.milestonesReached, 1)
+    XCTAssertEqual(snap.milestonesTotal, 3)
+    XCTAssertEqual(snap.nextMilestoneKilograms ?? 0, 90, accuracy: 1e-9)
+  }
+}

@@ -1,0 +1,24 @@
+<!--
+SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# Changelog
+
+All notable changes to 7th Inning. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are
+[calendar versions](https://calver.org/), `YY.MINOR.PATCH`: the year of the
+release, then a count of that year's releases and a count of fixes to each, both
+starting at 0 (26.0.0, then 26.0.1 for a fix, 26.1.0, and 27.0.0 in January).
+
+## [Unreleased]
+
+- First version: reads weigh-ins (weight, body fat %, lean body mass and BMI)
+  from Apple Health, including a Eufy scale syncing through EufyLife, and saves
+  manual entries there.
+- Trend weight, percentage milestones (of the way to the goal or of body
+  weight), a forecast date for each milestone and the goal, and an optional
+  target date with the pace it needs.
+- Charts for weight, body fat, lean mass and BMI, and the fat and lean split of
+  the change since the start.
+- Milestone notifications, and home screen and lock screen widgets.

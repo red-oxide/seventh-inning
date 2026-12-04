@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+# SPDX-License-Identifier: MPL-2.0
+
+name: Update tack pins
+
+# Every input (nixpkgs, devfmt) is a tack pin in .tack/pins.toml. Relock them
+# daily and commit the new lock to master when anything moved.
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-pins:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # tack comes from our own cache: the first run builds it and pushes it
+      # to red-oxide, later runs pull it from there.
+      - name: Set up Cachix
+        uses: cachix/cachix-action@v16
+        with:
+          name: red-oxide
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      # tack asks GitHub's API for each pin; without a token the anonymous
+      # rate limit fails most of them. pipefail: a failed update fails the
+      # step instead of being hidden by sed.
+      - name: Update pins
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          status=0
+          out=$(nix run github:manic-systems/tack/v2.0.0 -- update 2>&1 | sed 's/\x1b\[[0-9;]*m//g') || status=$?
+          echo "$out"
+          {
+            echo "summary<<EOF"
+            echo "$out"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Check the flake still evaluates
+        run: nix flake check --no-build
+
+      # GITHUB_TOKEN can't open PRs in this org, and PRs it opened wouldn't
+      # run CI anyway, so commit the checked lock straight to master like
+      # devfmt does.
+      - name: Commit and push the lock
+        uses: stefanzweifel/git-auto-commit-action@v7
+        with:
+          commit_message: |
+            chore(tack): update pins
+
+            ${{ steps.update.outputs.summary }}
+          file_pattern: .tack/pins.lock.json

@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+# SPDX-License-Identifier: MPL-2.0
+
+# XcodeGen spec: run `xcodegen` in this directory to create SeventhInning.xcodeproj.
+name: SeventhInning
+options:
+  bundleIdPrefix: org.red-oxide
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "26.0.0"
+    CURRENT_PROJECT_VERSION: "26000000"
+    DEVELOPMENT_TEAM: "" # set to your Apple team ID
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  SeventhInningCore:
+    path: Packages/SeventhInningCore
+
+targets:
+  SeventhInning:
+    type: application
+    platform: iOS
+    sources:
+      - SeventhInning
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.red-oxide.7th-inning
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: SeventhInningCore
+      - sdk: HealthKit.framework
+      - target: SeventhInningWidgets
+        embed: true
+    info:
+      path: SeventhInning/Info.plist
+      properties:
+        CFBundleDisplayName: 7th Inning
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSHealthShareUsageDescription: 7th Inning reads your weight, body fat, lean body mass and BMI from Apple Health, including weigh-ins your Eufy scale syncs through EufyLife, to chart your progress and forecast your milestones.
+        NSHealthUpdateUsageDescription: 7th Inning saves weights you enter by hand to Apple Health.
+    entitlements:
+      path: SeventhInning/SeventhInning.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
+        com.apple.security.application-groups:
+          - group.org.red-oxide.7th-inning
+
+  SeventhInningWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - SeventhInningWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.red-oxide.7th-inning.widgets
+    dependencies:
+      - package: SeventhInningCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: SeventhInningWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: 7th Inning
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: SeventhInningWidgets/SeventhInningWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.red-oxide.7th-inning
+
+schemes:
+  SeventhInning:
+    build:
+      targets:
+        SeventhInning: all
+    test:
+      targets:
+        - package: SeventhInningCore/SeventhInningCoreTests

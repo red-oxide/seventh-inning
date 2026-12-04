@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+# SPDX-License-Identifier: MPL-2.0
+
+# Licensing for files that cannot carry a header. See https://reuse.software.
+# The app, build files and docs are MPL-2.0; the app icon artwork is
+# CC-BY-SA-4.0; tack's vendored resolver (.tack/default.nix) is EUPL-1.2.
+# Each file's own SPDX header says which.
+version = 1
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026 Chris Palmer <chris@red-oxide.org>"
+SPDX-License-Identifier = "MPL-2.0"
+path = [
+  ".tack/.gitignore",
+  ".tack/pins.lock.json",
+  "SeventhInning/Assets.xcassets/Contents.json",
+  "SeventhInning/Assets.xcassets/AppIcon.appiconset/Contents.json",
+]
+
+# The app icon, rendered from assets/app-icon.svg.
+[[annotations]]
+SPDX-FileCopyrightText  = "2026 Chris Palmer <chris@red-oxide.org>"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+path                    = "SeventhInning/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+
+# tack's vendored resolver (`tack init` writes it; its header carries only the
+# license).
+[[annotations]]
+SPDX-FileCopyrightText  = "The tack contributors <https://github.com/manic-systems/tack>"
+SPDX-License-Identifier = "EUPL-1.2"
+path                    = ".tack/default.nix"
+precedence              = "aggregate"

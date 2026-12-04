@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+# SPDX-License-Identifier: MPL-2.0
+
+name: Apple
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (iOS Simulator)
+    # GitHub's macOS images are named for their Xcode.
+    runs-on: xcode-27
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen
+
+      - name: Build (no signing)
+        run: |
+          xcodebuild build \
+            -project SeventhInning.xcodeproj \
+            -scheme SeventhInning \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log
+          ! grep -q ': warning: ' build.log || echo "::warning::the build has compiler warnings; see the log"
+
+  # SeventhInningCore's tests with SwiftPM: a minute, where the simulator
+  # takes several, and a check that the package stays free of Apple-only
+  # frameworks.
+  test-linux:
+    name: test (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run the unit tests
+        run: swift test --package-path Packages/SeventhInningCore
+
+  test:
+    name: test (iOS Simulator)
+    runs-on: xcode-27
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen
+
+      - name: Run the unit tests
+        run: |
+          # Whichever iPhone simulator the runner has.
+          simulator=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "Simulator: $simulator"
+          xcodebuild test \
+            -project SeventhInning.xcodeproj \
+            -scheme SeventhInning \
+            -destination "id=$simulator" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO

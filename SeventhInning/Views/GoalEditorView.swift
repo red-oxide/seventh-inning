@@ -1,0 +1,143 @@
+// SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+// SPDX-License-Identifier: MPL-2.0
+
+import SeventhInningCore
+import SwiftUI
+
+struct GoalEditorView: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+
+  private let existing: Goal?
+  private let unit: WeightUnit
+
+  // Weights are edited in the display unit.
+  @State private var startDate: Date
+  @State private var startWeight: Double?
+  @State private var targetWeight: Double?
+  @State private var hasTargetDate: Bool
+  @State private var targetDate: Date
+  @State private var mode: MilestoneMode
+  @State private var percentsText: String
+
+  init(existing: Goal?, unit: WeightUnit, suggestedStartKilograms: Double?) {
+    self.existing = existing
+    self.unit = unit
+    _startDate = State(initialValue: existing?.startDate ?? .now)
+    _startWeight = State(
+      initialValue: (existing?.startKilograms ?? suggestedStartKilograms).map {
+        Self.round(unit.fromKilograms($0))
+      })
+    _targetWeight = State(
+      initialValue: existing.map { Self.round(unit.fromKilograms($0.targetKilograms)) })
+    _hasTargetDate = State(initialValue: existing?.targetDate != nil)
+    _targetDate = State(
+      initialValue: existing?.targetDate ?? Calendar.current.date(
+        byAdding: .month, value: 6, to: .now)!)
+    let mode = existing?.milestoneMode ?? .progressToGoal
+    _mode = State(initialValue: mode)
+    _percentsText = State(
+      initialValue: Self.text(for: existing?.milestonePercents ?? mode.defaultPercents))
+  }
+
+  var body: some View {
+    Form {
+      Section("Start") {
+        DatePicker("Start date", selection: $startDate, in: ...Date.now, displayedComponents: .date)
+        weightField("Starting weight", value: $startWeight)
+        if let fromHealth = model.weight(onOrAfter: startDate) {
+          Button("Use \(unit.format(fromHealth)) from Health") {
+            startWeight = Self.round(unit.fromKilograms(fromHealth))
+          }
+        }
+      }
+
+      Section("Goal") {
+        weightField("Goal weight", value: $targetWeight)
+        Toggle("Target date", isOn: $hasTargetDate)
+        if hasTargetDate {
+          DatePicker(
+            "Reach goal by", selection: $targetDate, in: Date.now..., displayedComponents: .date)
+        }
+      }
+
+      Section {
+        Picker("Milestones", selection: $mode) {
+          Text("% of the way to goal").tag(MilestoneMode.progressToGoal)
+          Text("% of body weight").tag(MilestoneMode.bodyWeight)
+        }
+        .onChange(of: mode) { _, newMode in
+          percentsText = Self.text(for: newMode.defaultPercents)
+        }
+        TextField("Percentages", text: $percentsText)
+          .keyboardType(.numbersAndPunctuation)
+      } header: {
+        Text("Milestones")
+      } footer: {
+        Text(milestoneFooter)
+      }
+    }
+    .navigationTitle(existing == nil ? "Set goal" : "Edit goal")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .confirmationAction) {
+        Button("Save", action: save).disabled(!isValid)
+      }
+    }
+  }
+
+  private func weightField(_ title: String, value: Binding<Double?>) -> some View {
+    LabeledContent(title) {
+      HStack {
+        TextField(unit.symbol, value: value, format: .number.precision(.fractionLength(0...1)))
+          .keyboardType(.decimalPad)
+          .multilineTextAlignment(.trailing)
+        Text(unit.symbol).foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private var parsedPercents: [Double] {
+    percentsText
+      .split(whereSeparator: { $0 == "," || $0 == " " || $0 == "%" })
+      .compactMap { Double($0) }
+      .filter { $0 > 0 && $0 < 100 }
+  }
+
+  private var isValid: Bool {
+    guard let startWeight, let targetWeight, startWeight > 0, targetWeight > 0 else { return false }
+    return startWeight != targetWeight
+  }
+
+  private var milestoneFooter: String {
+    let example = parsedPercents.first.map { $0.formatted() } ?? "10"
+    switch mode {
+    case .progressToGoal:
+      return
+        "Comma-separated. \(example) means \(example)% of the way from your start to your goal. The goal itself is always the last milestone."
+    case .bodyWeight:
+      return
+        "Comma-separated. \(example) means losing (or gaining) \(example)% of your starting weight. Milestones past your goal are skipped."
+    }
+  }
+
+  private func save() {
+    guard let startWeight, let targetWeight else { return }
+    let goal = Goal(
+      startDate: Calendar.current.startOfDay(for: startDate),
+      startKilograms: unit.toKilograms(startWeight),
+      targetKilograms: unit.toKilograms(targetWeight),
+      targetDate: hasTargetDate ? targetDate : nil,
+      milestoneMode: mode,
+      milestonePercents: parsedPercents
+    )
+    model.updateGoal(goal)
+    dismiss()
+  }
+
+  private static func round(_ value: Double) -> Double { (value * 10).rounded() / 10 }
+
+  private static func text(for percents: [Double]) -> String {
+    percents.map { $0.formatted() }.joined(separator: ", ")
+  }
+}

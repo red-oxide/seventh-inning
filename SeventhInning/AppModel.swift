@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: 2026 Chris Palmer <chris@red-oxide.org>
+// SPDX-License-Identifier: MPL-2.0
+
+import Foundation
+import Observation
+import SeventhInningCore
+import UserNotifications
+import WidgetKit
+
+@MainActor
+@Observable
+final class AppModel {
+  private enum Keys {
+    static let goal = "goal"
+    static let unit = "unit"
+    static let window = "projectionWindowDays"
+    static let healthRequested = "healthAuthorizationRequested"
+    static let notified = "notifiedMilestones"
+  }
+
+  @ObservationIgnored private let health = HealthKitService()
+  @ObservationIgnored private let defaults = UserDefaults.standard
+
+  private(set) var samples: [WeightSample] = []
+  private(set) var analysis = WeightAnalysis(samples: [], goal: nil)
+  private(set) var goal: Goal?
+  private(set) var isLoading = false
+  private(set) var healthConnected: Bool
+  var lastError: String?
+
+  var unit: WeightUnit {
+    didSet {
+      defaults.set(unit.rawValue, forKey: Keys.unit)
+      updateWidgets()
+    }
+  }
+
+  /// Days of weigh-ins used for the projection line.
+  var projectionWindowDays: Int {
+    didSet {
+      defaults.set(projectionWindowDays, forKey: Keys.window)
+      recompute()
+    }
+  }
+
+  init() {
+    let defaults = UserDefaults.standard
+    unit = defaults.string(forKey: Keys.unit).flatMap(WeightUnit.init(rawValue:)) ?? .localeDefault
+    let window = defaults.integer(forKey: Keys.window)
+    projectionWindowDays = window > 0 ? window : 28
+    healthConnected = defaults.bool(forKey: Keys.healthRequested)
+    if let data = defaults.data(forKey: Keys.goal) {
+      goal = try? JSONDecoder().decode(Goal.self, from: data)
+    }
+  }
+
+  // MARK: Health
+
+  func connectHealth() async {
+    guard HealthKitService.isAvailable else {
+      lastError = "Apple Health isn't available on this device."
+      return
+    }
+    do {
+      try await health.requestAuthorization()
+      healthConnected = true
+      defaults.set(true, forKey: Keys.healthRequested)
+      _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [
+        .alert, .sound,
+      ])
+      startBackgroundObservation()
+      await refresh()
+    } catch {
+      lastError = error.localizedDescription
+    }
+  }
+
+  /// Called at launch so background deliveries from Health wake the app.
+  func startBackgroundObservation() {
+    guard healthConnected, HealthKitService.isAvailable else { return }
+    health.observeWeightChanges { [weak self] in
+      await self?.refresh()
+    }
+  }
+
+  func refresh() async {
+    guard healthConnected, HealthKitService.isAvailable else { return }
+    isLoading = true
+    defer { isLoading = false }
+    do {
+      samples = try await health.fetchSamples()
+      recompute()
+      await notifyNewMilestones()
+    } catch {
+      lastError = error.localizedDescription
+    }
+  }
+
+  func addWeight(_ value: Double, on date: Date) async {
+    do {
+      try await health.saveWeight(kilograms: unit.toKilograms(value), date: date)
+      await refresh()
+    } catch {
+      lastError = error.localizedDescription
+    }
+  }
+
+  func delete(_ sample: WeightSample) async {
+    guard sample.isFromThisApp else { return }
+    do {
+      try await health.deleteWeight(id: sample.id)
+      await refresh()
+    } catch {
+      lastError = error.localizedDescription
+    }
+  }
+
+  // MARK: Goal
+
+  func updateGoal(_ newGoal: Goal?) {
+    goal = newGoal
+    if let newGoal, let data = try? JSONEncoder().encode(newGoal) {
+      defaults.set(data, forKey: Keys.goal)
+    } else {
+      defaults.removeObject(forKey: Keys.goal)
+    }
+    recompute()
+    // Don't celebrate milestones that were already behind you when the goal was set.
+    defaults.set(analysis.milestones.filter(\.isReached).map(\.id), forKey: Keys.notified)
+  }
+
+  /// Earliest reading on or after `date`, in kilograms; used to fill in a starting weight.
+  func weight(onOrAfter date: Date) -> Double? {
+    let start = Calendar.current.startOfDay(for: date)
+    return samples.first { $0.date >= start }?.kilograms
+  }
+
+  var latestKilograms: Double? { samples.last?.kilograms }
+
+  // MARK: Private
+
+  private func recompute() {
+    analysis = WeightAnalysis(
+      samples: samples, goal: goal, projectionWindowDays: projectionWindowDays)
+    updateWidgets()
+  }
+
+  /// Hands the widgets a fresh snapshot. Skipped until the first Health fetch, so an
+  /// empty launch doesn't blank out a widget that already has data.
+  private func updateWidgets() {
+    guard !samples.isEmpty || goal == nil else { return }
+    let snapshot = goal.flatMap { ProgressSnapshot(goal: $0, analysis: analysis, unit: unit) }
+    var previous = SnapshotStore.load()
+    previous?.updated = snapshot?.updated ?? .distantPast
+    guard snapshot != previous else { return }
+    SnapshotStore.save(snapshot)
+    WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  private func notifyNewMilestones() async {
+    guard let goal else { return }
+    var notified = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
+    let newlyReached = analysis.milestones.filter { $0.isReached && !notified.contains($0.id) }
+    guard !newlyReached.isEmpty else { return }
+
+    let center = UNUserNotificationCenter.current()
+    for milestone in newlyReached {
+      notified.insert(milestone.id)
+      let content = UNMutableNotificationContent()
+      let title = milestone.title(mode: goal.milestoneMode, isLoss: goal.isLoss)
+      content.title = milestone.kind == .goal ? "Goal reached! 🎉" : "Milestone: \(title)"
+      content.body = "Your trend weight hit \(unit.format(milestone.targetKilograms))."
+      content.sound = .default
+      let request = UNNotificationRequest(
+        identifier: "milestone-\(milestone.id)", content: content, trigger: nil)
+      try? await center.add(request)
+    }
+    defaults.set(Array(notified), forKey: Keys.notified)
+  }
+}
