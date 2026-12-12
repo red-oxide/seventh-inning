@@ -18,8 +18,8 @@ struct MilestonesView: View {
           } footer: {
             Text(
               model.progressBasis == .scale
-                ? "A milestone counts as reached the first time a weigh-in gets to it. Forecasts use your last \(model.projectionWindowDays) days of weigh-ins. You can go by trend weight instead in Settings."
-                : "A milestone counts as reached when your trend weight crosses it, so one light weigh-in won't trigger it early. Forecasts use your last \(model.projectionWindowDays) days of weigh-ins. You can go by the scale reading instead in Settings."
+                ? "A milestone counts as reached the first time a weigh-in gets to it. Forecasts use your last \(model.projectionWindowDays) days of weigh-ins. The range under a date is where it will likely fall. You can go by trend weight instead in Settings."
+                : "A milestone counts as reached when your trend weight crosses it, so one light weigh-in won't trigger it early. Forecasts use your last \(model.projectionWindowDays) days of weigh-ins. The range under a date is where it will likely fall. You can go by the scale reading instead in Settings."
             )
           }
         }
@@ -57,7 +57,15 @@ private struct MilestoneRow: View {
         } else if let projected = milestone.projectedOn {
           Text("Projected").font(.caption).foregroundStyle(.secondary)
           Text(projected, format: .dateTime.month(.abbreviated).day().year())
-          Text(projected.relativeFromNow).font(.caption).foregroundStyle(.secondary)
+          if let range = milestone.projectedRange {
+            Text(
+              "\(range.lowerBound.formatted(.dateTime.month(.abbreviated).day())) – \(range.upperBound.formatted(.dateTime.month(.abbreviated).day()))"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          } else {
+            Text(projected.relativeFromNow).font(.caption).foregroundStyle(.secondary)
+          }
         } else {
           Text("No forecast").font(.caption).foregroundStyle(.secondary)
         }

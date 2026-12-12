@@ -185,3 +185,39 @@ public enum ProgressBasis: String, Codable, CaseIterable, Identifiable, Sendable
 
   public var id: String { rawValue }
 }
+
+/// The shape of the forecast fitted to recent weigh-ins.
+public enum ForecastModel: String, Codable, CaseIterable, Identifiable, Sendable {
+  /// A straight line: the same change every week.
+  case line
+  /// A straight line that counts the latest weigh-ins more than older ones.
+  case weightedLine
+  /// The same percentage of your weight every week, so the pace eases as you get closer.
+  case slowing
+  /// A curve that bends with how your pace has been changing.
+  case curve
+
+  public var id: String { rawValue }
+}
+
+/// How the trend weight smooths daily weigh-ins.
+public enum TrendSmoothing: String, Codable, CaseIterable, Identifiable, Sendable {
+  case light
+  case medium
+  case heavy
+  /// The plain average of the last 7 days of weigh-ins.
+  case sevenDay
+
+  public var id: String { rawValue }
+
+  /// The share of the gap to each day's reading that the trend closes, or nil for the
+  /// 7-day average.
+  public var dailySmoothing: Double? {
+    switch self {
+    case .light: 0.2
+    case .medium: 0.1
+    case .heavy: 0.05
+    case .sevenDay: nil
+    }
+  }
+}

@@ -15,6 +15,8 @@ final class AppModel {
     static let unit = "unit"
     static let window = "projectionWindowDays"
     static let basis = "progressBasis"
+    static let smoothing = "trendSmoothing"
+    static let model = "forecastModel"
     static let healthRequested = "healthAuthorizationRequested"
     static let notified = "notifiedMilestones"
   }
@@ -41,11 +43,24 @@ final class AppModel {
     didSet {
       defaults.set(progressBasis.rawValue, forKey: Keys.basis)
       recompute()
-      // Switching can mark milestones reached after the fact: show them as
-      // reached, but don't send notifications for them.
-      let notified = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
-        .union(analysis.milestones.filter(\.isReached).map(\.id))
-      defaults.set(Array(notified), forKey: Keys.notified)
+      markReachedAsNotified()
+    }
+  }
+
+  /// How strongly the trend weight smooths daily weigh-ins.
+  var trendSmoothing: TrendSmoothing {
+    didSet {
+      defaults.set(trendSmoothing.rawValue, forKey: Keys.smoothing)
+      recompute()
+      markReachedAsNotified()
+    }
+  }
+
+  /// The shape of the forecast: a line, a weighted line, slowing or a curve.
+  var forecastModel: ForecastModel {
+    didSet {
+      defaults.set(forecastModel.rawValue, forKey: Keys.model)
+      recompute()
     }
   }
 
@@ -64,6 +79,10 @@ final class AppModel {
     projectionWindowDays = window > 0 ? window : 28
     progressBasis =
       defaults.string(forKey: Keys.basis).flatMap(ProgressBasis.init(rawValue:)) ?? .trend
+    trendSmoothing =
+      defaults.string(forKey: Keys.smoothing).flatMap(TrendSmoothing.init(rawValue:)) ?? .medium
+    forecastModel =
+      defaults.string(forKey: Keys.model).flatMap(ForecastModel.init(rawValue:)) ?? .line
     healthConnected = defaults.bool(forKey: Keys.healthRequested)
     if let data = defaults.data(forKey: Keys.goal) {
       goal = try? JSONDecoder().decode(Goal.self, from: data)
@@ -155,10 +174,18 @@ final class AppModel {
 
   // MARK: Private
 
+  /// A setting change can mark milestones reached after the fact: show them as
+  /// reached, but don't send notifications for them.
+  private func markReachedAsNotified() {
+    let notified = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
+      .union(analysis.milestones.filter(\.isReached).map(\.id))
+    defaults.set(Array(notified), forKey: Keys.notified)
+  }
+
   private func recompute() {
     analysis = WeightAnalysis(
-      samples: samples, goal: goal, basis: progressBasis,
-      projectionWindowDays: projectionWindowDays)
+      samples: samples, goal: goal, basis: progressBasis, smoothing: trendSmoothing,
+      model: forecastModel, projectionWindowDays: projectionWindowDays)
     updateWidgets()
   }
 

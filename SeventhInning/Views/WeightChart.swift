@@ -46,7 +46,7 @@ struct WeightChart: View {
   }
 
   private var trend: [DataPoint] {
-    metric == .weight ? analysis.trend : Trend.smoothed(daily)
+    metric == .weight ? analysis.trend : Trend.smoothed(daily, smoothing: analysis.smoothing)
   }
 
   private var lastDate: Date { daily.last?.date ?? .now }
@@ -76,10 +76,13 @@ struct WeightChart: View {
     let cap = lastDate.addingTimeInterval(span)
     let end = min(analysis.milestones.last?.projectedOn ?? cap, cap)
     guard end > projection.anchorDate else { return [] }
-    return [
-      DataPoint(date: projection.anchorDate, value: projection.anchorKilograms),
-      DataPoint(date: end, value: projection.weight(at: end)),
-    ]
+    // Enough points that a slowing or curved forecast draws smoothly.
+    let steps = 24
+    let length = end.timeIntervalSince(projection.anchorDate)
+    return (0...steps).map { step in
+      let date = projection.anchorDate.addingTimeInterval(length * Double(step) / Double(steps))
+      return DataPoint(date: date, value: projection.weight(at: date))
+    }
   }
 
   var body: some View {
