@@ -118,7 +118,8 @@ final class AnalysisTests: XCTestCase {
     }
     let goal = Goal(
       startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10, 50])
-    let analysis = WeightAnalysis(samples: samples, goal: goal, now: date(30), calendar: calendar)
+    let analysis = WeightAnalysis(
+      samples: samples, goal: goal, basis: .scale, now: date(30), calendar: calendar)
 
     let ten = analysis.milestones[0]  // 98 kg
     XCTAssertTrue(ten.isReached)
@@ -138,7 +139,8 @@ final class AnalysisTests: XCTestCase {
     }
     // Goal hit projected on day 29 + 71 = day 100; target day 90 → 10 days behind.
     let goal = Goal(startDate: day0, startKilograms: 100, targetKilograms: 80, targetDate: date(90))
-    let analysis = WeightAnalysis(samples: samples, goal: goal, now: date(30), calendar: calendar)
+    let analysis = WeightAnalysis(
+      samples: samples, goal: goal, basis: .scale, now: date(30), calendar: calendar)
     let schedule = try XCTUnwrap(analysis.schedule)
     XCTAssertEqual(try XCTUnwrap(schedule.daysAhead), -10, accuracy: 1e-6)
     XCTAssertLessThan(schedule.requiredKilogramsPerWeek, 0)
@@ -190,5 +192,41 @@ final class AnalysisTests: XCTestCase {
     XCTAssertEqual(byScale.milestones[0].reachedOn, date(10))
     XCTAssertEqual(try XCTUnwrap(byScale.currentKilograms), 97.5, accuracy: 1e-9)
     XCTAssertEqual(try XCTUnwrap(byScale.trendKilograms), 99.75, accuracy: 1e-9)
+  }
+
+  func testEveryUnreachedMilestoneGetsADateByTrend() throws {
+    // Losing 0.2 kg/day: the weigh-ins are at 94.2 kg on day 29, but the trend lags
+    // at about 96, so the line is already past 95 kg while the trend isn't.
+    let samples = (0..<30).map {
+      WeightSample(date: date(Double($0)), kilograms: 100 - 0.2 * Double($0))
+    }
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [25, 50])
+    let analysis = WeightAnalysis(
+      samples: samples, goal: goal, basis: .trend, now: date(30), calendar: calendar)
+    let trendNow = try XCTUnwrap(analysis.trendKilograms)
+    XCTAssertGreaterThan(trendNow, 95)
+
+    for milestone in analysis.milestones {
+      XCTAssertFalse(milestone.isReached)
+      let date = try XCTUnwrap(milestone.projectedOn, "\(milestone.id) has no date")
+      XCTAssertGreaterThan(date, self.date(29))
+    }
+    // The trend crosses a milestone after the weigh-ins do.
+    let line = try XCTUnwrap(analysis.projection?.date(reaching: 90))
+    XCTAssertGreaterThan(try XCTUnwrap(analysis.milestones[1].projectedOn), line)
+  }
+
+  func testReadingDateWhenTheLineHasAlreadyPassed() throws {
+    // Fitted at 98.5 kg on day 10, losing 0.1 kg/day.
+    let losing = Projection(anchorDate: date(10), anchorKilograms: 98.5, kilogramsPerDay: -0.1)
+    // Already past 99 kg: the next weigh-in should get there.
+    XCTAssertEqual(losing.readingDate(reaching: 99, isLoss: true), date(11))
+    // Still ahead: where the line crosses it.
+    let ahead = try XCTUnwrap(losing.readingDate(reaching: 98, isLoss: true))
+    XCTAssertEqual(ahead.timeIntervalSince(date(10)) / 86_400, 5, accuracy: 1e-6)
+    // Heading away from the goal: no date.
+    let gaining = Projection(anchorDate: date(10), anchorKilograms: 98.5, kilogramsPerDay: 0.1)
+    XCTAssertNil(gaining.readingDate(reaching: 98, isLoss: true))
   }
 }

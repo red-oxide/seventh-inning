@@ -73,6 +73,34 @@ public struct Projection: Equatable, Sendable {
     return anchorDate.addingTimeInterval(days * secondsPerDay)
   }
 
+  /// When a trend smoothed like `Trend.smoothed`, starting at `start`, reaches
+  /// `kilograms` if weigh-ins follow this line from then on. The trend lags the
+  /// weigh-ins, so this comes later than `date(reaching:)`, and it still gives a
+  /// date when the line has already passed `kilograms` but the trend hasn't.
+  public func trendDate(
+    reaching kilograms: Double, from start: DataPoint, isLoss: Bool,
+    dailySmoothing: Double = 0.1, horizonDays: Int = 3 * 365
+  ) -> Date? {
+    var value = start.value
+    var date = start.date
+    for _ in 0..<horizonDays {
+      date = date.addingTimeInterval(secondsPerDay)
+      value += dailySmoothing * (weight(at: date) - value)
+      if isLoss ? value <= kilograms : value >= kilograms { return date }
+    }
+    return nil
+  }
+
+  /// When a weigh-in should reach `kilograms`: where the line crosses it, or the
+  /// day after the latest reading when the line has already passed it while
+  /// heading toward the goal (the next weigh-in should get there).
+  public func readingDate(reaching kilograms: Double, isLoss: Bool) -> Date? {
+    if let date = date(reaching: kilograms) { return date }
+    let headingThere = isLoss ? kilogramsPerDay < 0 : kilogramsPerDay > 0
+    let alreadyPast = isLoss ? anchorKilograms <= kilograms : anchorKilograms >= kilograms
+    return headingThere && alreadyPast ? anchorDate.addingTimeInterval(secondsPerDay) : nil
+  }
+
   /// Least-squares fit over the last `windowDays` of daily readings.
   /// Needs at least 3 readings spanning 6+ days, otherwise returns nil.
   public static func fit(_ points: [DataPoint], windowDays: Int = 28) -> Projection? {
@@ -141,8 +169,11 @@ public struct Milestone: Identifiable, Hashable, Sendable {
 
 public enum Milestones {
   public static func build(
-    goal: Goal, readings: [DataPoint], projection: Projection?, calendar: Calendar = .current
+    goal: Goal, readings: [DataPoint], projection: Projection?,
+    forecast: ((Double) -> Date?)? = nil, calendar: Calendar = .current
   ) -> [Milestone] {
+    // How a milestone's date is forecast: by default where the line crosses it.
+    let forecast = forecast ?? { projection?.date(reaching: $0) }
     var targets: [(Milestone.Kind, Double)] = []
     let direction: Double = goal.isLoss ? -1 : 1
 
@@ -168,7 +199,7 @@ public enum Milestones {
 
     return targets.map { kind, kilograms in
       let reached = sinceStart.first { goal.hasReached(kilograms, at: $0.value) }?.date
-      let projected = reached == nil ? projection?.date(reaching: kilograms) : nil
+      let projected = reached == nil ? forecast(kilograms) : nil
       return Milestone(
         kind: kind, targetKilograms: kilograms, reachedOn: reached, projectedOn: projected)
     }
@@ -216,9 +247,22 @@ public struct WeightAnalysis: Sendable {
       schedule = nil
       return
     }
+    // Forecast each milestone the way it will be counted as reached: by when the
+    // trend should cross it, or by when a weigh-in should get to it.
+    let latestTrend = trend.last
+    let forecast: (Double) -> Date? = { [projection] kilograms in
+      guard let projection else { return nil }
+      switch basis {
+      case .scale:
+        return projection.readingDate(reaching: kilograms, isLoss: goal.isLoss)
+      case .trend:
+        guard let latestTrend else { return nil }
+        return projection.trendDate(reaching: kilograms, from: latestTrend, isLoss: goal.isLoss)
+      }
+    }
     milestones = Milestones.build(
       goal: goal, readings: basis == .scale ? readings : trend, projection: projection,
-      calendar: calendar)
+      forecast: forecast, calendar: calendar)
 
     let current = basis == .scale ? readings.last?.value : trend.last?.value
     if let targetDate = goal.targetDate, targetDate > now, let current {
