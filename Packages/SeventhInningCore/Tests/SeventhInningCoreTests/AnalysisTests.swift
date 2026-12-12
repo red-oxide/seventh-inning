@@ -91,7 +91,7 @@ final class AnalysisTests: XCTestCase {
   func testProgressMilestoneTargets() {
     let goal = Goal(
       startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [25, 50, 100])
-    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    let ms = Milestones.build(goal: goal, readings: [], projection: nil, calendar: calendar)
     assertWeights(ms, [95, 90, 80])
     XCTAssertEqual(ms.last?.kind, .goal)
   }
@@ -100,7 +100,7 @@ final class AnalysisTests: XCTestCase {
     let goal = Goal(
       startDate: day0, startKilograms: 100, targetKilograms: 88, milestoneMode: .bodyWeight,
       milestonePercents: [5, 10, 15])
-    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    let ms = Milestones.build(goal: goal, readings: [], projection: nil, calendar: calendar)
     assertWeights(ms, [95, 90, 88])
   }
 
@@ -108,7 +108,7 @@ final class AnalysisTests: XCTestCase {
     let goal = Goal(
       startDate: day0, startKilograms: 60, targetKilograms: 66, milestoneMode: .bodyWeight,
       milestonePercents: [5])
-    let ms = Milestones.build(goal: goal, trend: [], projection: nil, calendar: calendar)
+    let ms = Milestones.build(goal: goal, readings: [], projection: nil, calendar: calendar)
     XCTAssertEqual(ms.map(\.targetKilograms)[0], 63, accuracy: 1e-9)
   }
 
@@ -171,5 +171,21 @@ final class AnalysisTests: XCTestCase {
     XCTAssertEqual(snap.milestonesReached, 1)
     XCTAssertEqual(snap.milestonesTotal, 3)
     XCTAssertEqual(snap.nextMilestoneKilograms ?? 0, 90, accuracy: 1e-9)
+  }
+
+  func testScaleBasisReachesMilestonesOnTheFirstReading() throws {
+    // Steady at 100 kg, then one light morning at 97.5 kg on day 10.
+    var samples = (0..<10).map { WeightSample(date: date(Double($0)), kilograms: 100) }
+    samples.append(WeightSample(date: date(10), kilograms: 97.5))
+    let goal = Goal(startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10])
+
+    let byTrend = WeightAnalysis(samples: samples, goal: goal, basis: .trend, now: date(11), calendar: calendar)
+    XCTAssertFalse(byTrend.milestones[0].isReached, "Trend only moves 10% toward one light reading")
+    XCTAssertEqual(try XCTUnwrap(byTrend.currentKilograms), 99.75, accuracy: 1e-9)
+
+    let byScale = WeightAnalysis(samples: samples, goal: goal, basis: .scale, now: date(11), calendar: calendar)
+    XCTAssertEqual(byScale.milestones[0].reachedOn, date(10))
+    XCTAssertEqual(try XCTUnwrap(byScale.currentKilograms), 97.5, accuracy: 1e-9)
+    XCTAssertEqual(try XCTUnwrap(byScale.trendKilograms), 99.75, accuracy: 1e-9)
   }
 }

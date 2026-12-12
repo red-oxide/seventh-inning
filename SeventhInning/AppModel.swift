@@ -14,6 +14,7 @@ final class AppModel {
     static let goal = "goal"
     static let unit = "unit"
     static let window = "projectionWindowDays"
+    static let basis = "progressBasis"
     static let healthRequested = "healthAuthorizationRequested"
     static let notified = "notifiedMilestones"
   }
@@ -35,6 +36,19 @@ final class AppModel {
     }
   }
 
+  /// Whether progress and milestones go by the scale reading or the trend weight.
+  var progressBasis: ProgressBasis {
+    didSet {
+      defaults.set(progressBasis.rawValue, forKey: Keys.basis)
+      recompute()
+      // Switching can mark milestones reached after the fact: show them as
+      // reached, but don't send notifications for them.
+      let notified = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
+        .union(analysis.milestones.filter(\.isReached).map(\.id))
+      defaults.set(Array(notified), forKey: Keys.notified)
+    }
+  }
+
   /// Days of weigh-ins used for the projection line.
   var projectionWindowDays: Int {
     didSet {
@@ -48,6 +62,7 @@ final class AppModel {
     unit = defaults.string(forKey: Keys.unit).flatMap(WeightUnit.init(rawValue:)) ?? .localeDefault
     let window = defaults.integer(forKey: Keys.window)
     projectionWindowDays = window > 0 ? window : 28
+    progressBasis = defaults.string(forKey: Keys.basis).flatMap(ProgressBasis.init(rawValue:)) ?? .trend
     healthConnected = defaults.bool(forKey: Keys.healthRequested)
     if let data = defaults.data(forKey: Keys.goal) {
       goal = try? JSONDecoder().decode(Goal.self, from: data)
@@ -141,7 +156,8 @@ final class AppModel {
 
   private func recompute() {
     analysis = WeightAnalysis(
-      samples: samples, goal: goal, projectionWindowDays: projectionWindowDays)
+      samples: samples, goal: goal, basis: progressBasis,
+      projectionWindowDays: projectionWindowDays)
     updateWidgets()
   }
 
@@ -169,7 +185,7 @@ final class AppModel {
       let content = UNMutableNotificationContent()
       let title = milestone.title(mode: goal.milestoneMode, isLoss: goal.isLoss)
       content.title = milestone.kind == .goal ? "Goal reached! 🎉" : "Milestone: \(title)"
-      content.body = "Your trend weight hit \(unit.format(milestone.targetKilograms))."
+      content.body = "\(progressBasis == .scale ? "A weigh-in reached" : "Your trend weight hit") \(unit.format(milestone.targetKilograms))."
       content.sound = .default
       let request = UNNotificationRequest(
         identifier: "milestone-\(milestone.id)", content: content, trigger: nil)

@@ -20,6 +20,19 @@ struct SettingsView: View {
           .pickerStyle(.segmented)
         }
 
+        Section {
+          Picker("Track progress by", selection: $model.progressBasis) {
+            Text("Trend weight").tag(ProgressBasis.trend)
+            Text("Scale reading").tag(ProgressBasis.scale)
+          }
+        } header: {
+          Text("Progress")
+        } footer: {
+          Text(
+            "Sets the big number on Today, your progress toward the goal, when milestones count as reached, and the widgets. Trend weight smooths out day-to-day swings; scale reading uses each weigh-in as it is. Forecasts use your weigh-ins either way."
+          )
+        }
+
         if let goal = model.goal {
           Section("Goal") {
             LabeledContent(
