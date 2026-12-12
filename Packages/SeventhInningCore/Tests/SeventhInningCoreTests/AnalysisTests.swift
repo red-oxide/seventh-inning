@@ -229,4 +229,101 @@ final class AnalysisTests: XCTestCase {
     let gaining = Projection(anchorDate: date(10), anchorKilograms: 98.5, kilogramsPerDay: 0.1)
     XCTAssertNil(gaining.readingDate(reaching: 98, isLoss: true))
   }
+
+  // MARK: Trend smoothing
+
+  func testRollingAverageCoversTheLastSevenDays() {
+    let points = (0..<10).map { DataPoint(date: date(Double($0)), value: Double($0)) }
+    let averaged = Trend.rollingAverage(points)
+    XCTAssertEqual(averaged.first?.value, 0)
+    // Day 9 averages days 3 through 9.
+    XCTAssertEqual(averaged.last?.value ?? 0, 6, accuracy: 1e-9)
+  }
+
+  func testLightSmoothingMovesTwentyPercentAfterOneDay() {
+    let points = [DataPoint(date: date(0), value: 80), DataPoint(date: date(1), value: 90)]
+    XCTAssertEqual(Trend.smoothed(points, smoothing: .light).last?.value ?? 0, 82, accuracy: 1e-9)
+    XCTAssertEqual(Trend.smoothed(points, smoothing: .heavy).last?.value ?? 0, 80.5, accuracy: 1e-9)
+  }
+
+  func testSevenDayTrendStillGetsMilestoneDates() throws {
+    let samples = (0..<30).map {
+      WeightSample(date: date(Double($0)), kilograms: 100 - 0.2 * Double($0))
+    }
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [50])
+    let analysis = WeightAnalysis(
+      samples: samples, goal: goal, basis: .trend, smoothing: .sevenDay, now: date(30),
+      calendar: calendar)
+    let line = try XCTUnwrap(analysis.projection?.date(reaching: 90))
+    let byTrend = try XCTUnwrap(analysis.milestones[0].projectedOn)
+    // A 7-day average of a straight decline lags it by about 3 days.
+    XCTAssertEqual(byTrend.timeIntervalSince(line) / 86_400, 3, accuracy: 1.01)
+  }
+
+  // MARK: Forecast models
+
+  func testWeightedLineMatchesAnExactLine() throws {
+    let points = (0..<28).map { DataPoint(date: date(Double($0)), value: 100 - 0.1 * Double($0)) }
+    let projection = try XCTUnwrap(Projection.fit(points, model: .weightedLine))
+    XCTAssertEqual(projection.kilogramsPerDay, -0.1, accuracy: 1e-9)
+    XCTAssertEqual(projection.anchorKilograms, 97.3, accuracy: 1e-9)
+    XCTAssertEqual(projection.rateError, 0, accuracy: 1e-6)
+  }
+
+  func testSlowingRecoversAPercentagePerDay() throws {
+    let points = (0..<28).map {
+      DataPoint(date: date(Double($0)), value: 100 * exp(-0.002 * Double($0)))
+    }
+    let projection = try XCTUnwrap(Projection.fit(points, model: .slowing))
+    guard case .exponential(let rate) = projection.shape else {
+      return XCTFail("expected an exponential fit")
+    }
+    XCTAssertEqual(rate, -0.002, accuracy: 1e-9)
+    XCTAssertEqual(projection.anchorKilograms, 100 * exp(-0.054), accuracy: 1e-6)
+    let reached = try XCTUnwrap(projection.date(reaching: 90))
+    let days = log(90 / projection.anchorKilograms) / -0.002
+    XCTAssertEqual(reached.timeIntervalSince(date(27)) / 86_400, days, accuracy: 1e-6)
+  }
+
+  func testCurveFollowsAndCanTurnBack() throws {
+    // Losing 0.3 kg/day at first, easing: y = 100 − 0.3x + 0.004x².
+    let points = (0..<28).map { day -> DataPoint in
+      let x = Double(day)
+      return DataPoint(date: date(x), value: 100 - 0.3 * x + 0.004 * x * x)
+    }
+    let projection = try XCTUnwrap(Projection.fit(points, model: .curve))
+    guard case .quadratic(let b, let c) = projection.shape else {
+      return XCTFail("expected a quadratic fit")
+    }
+    XCTAssertEqual(c, 0.004, accuracy: 1e-9)
+    XCTAssertEqual(b, -0.084, accuracy: 1e-9)
+    XCTAssertEqual(projection.anchorKilograms, 94.816, accuracy: 1e-9)
+    // It bottoms out near 94.4 kg, so it never reaches 94.
+    XCTAssertNil(projection.date(reaching: 94))
+    let reached = try XCTUnwrap(projection.date(reaching: 94.5))
+    XCTAssertEqual(reached.timeIntervalSince(date(27)) / 86_400, 4.91, accuracy: 0.01)
+  }
+
+  func testCurveNeedsTwoWeeksAndFallsBackToALine() throws {
+    let points = (0..<10).map { DataPoint(date: date(Double($0)), value: 100 - 0.1 * Double($0)) }
+    let projection = try XCTUnwrap(Projection.fit(points, model: .curve))
+    XCTAssertEqual(projection.shape, .line(kilogramsPerDay: projection.kilogramsPerDay))
+  }
+
+  func testNoisyWeighInsGiveADateRange() throws {
+    let samples = (0..<28).map { day -> WeightSample in
+      let noise = day.isMultiple(of: 2) ? 0.4 : -0.4
+      return WeightSample(date: date(Double(day)), kilograms: 100 - 0.15 * Double(day) + noise)
+    }
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [50])
+    let analysis = WeightAnalysis(
+      samples: samples, goal: goal, basis: .scale, now: date(28), calendar: calendar)
+    let milestone = analysis.milestones[0]
+    let projected = try XCTUnwrap(milestone.projectedOn)
+    let range = try XCTUnwrap(milestone.projectedRange)
+    XCTAssertLessThan(range.lowerBound, projected)
+    XCTAssertGreaterThan(range.upperBound, projected)
+  }
 }

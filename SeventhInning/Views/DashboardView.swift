@@ -132,7 +132,8 @@ private struct CurrentCard: View {
     .labelStyle(.iconOnly)
     .popover(isPresented: $showingTrendInfo) {
       TrendInfo(
-        unit: model.unit, trend: trend, latest: latest, basis: model.progressBasis
+        unit: model.unit, trend: trend, latest: latest, basis: model.progressBasis,
+        smoothing: model.trendSmoothing
       )
       .presentationCompactAdaptation(.popover)
     }
@@ -145,12 +146,22 @@ private struct TrendInfo: View {
   let trend: Double
   let latest: Double?
   let basis: ProgressBasis
+  let smoothing: TrendSmoothing
+
+  private var howItMoves: String {
+    switch smoothing {
+    case .light: "each new one moves the trend 20% of the way toward it"
+    case .medium: "each new one moves the trend 10% of the way toward it"
+    case .heavy: "each new one moves the trend 5% of the way toward it"
+    case .sevenDay: "the trend is the average of your last 7 days"
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text("Trend weight").font(.headline)
       Text(
-        "Your weight evened out over recent weigh-ins. Day-to-day readings swing with water, salt and food; each new one moves the trend about 10% of the way toward it, so a single heavy or light morning barely shifts it."
+        "Your weight evened out over recent weigh-ins. Day-to-day readings swing with water, salt and food; \(howItMoves), so a single heavy or light morning barely shifts it. You can change this in Settings."
       )
       Text(
         basis == .trend

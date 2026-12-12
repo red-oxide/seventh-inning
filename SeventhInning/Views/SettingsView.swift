@@ -51,7 +51,13 @@ struct SettingsView: View {
         }
 
         Section {
-          Picker("Forecast window", selection: $model.projectionWindowDays) {
+          Picker("Shape", selection: $model.forecastModel) {
+            Text("Straight line").tag(ForecastModel.line)
+            Text("Weighted line").tag(ForecastModel.weightedLine)
+            Text("Slowing").tag(ForecastModel.slowing)
+            Text("Curve").tag(ForecastModel.curve)
+          }
+          Picker("Window", selection: $model.projectionWindowDays) {
             Text("2 weeks").tag(14)
             Text("4 weeks").tag(28)
             Text("8 weeks").tag(56)
@@ -60,9 +66,20 @@ struct SettingsView: View {
         } header: {
           Text("Forecast")
         } footer: {
-          Text(
-            "Forecasts fit a straight line through your weigh-ins over this window. Shorter reacts faster; longer is steadier."
-          )
+          Text(forecastFooter)
+        }
+
+        Section {
+          Picker("Smoothing", selection: $model.trendSmoothing) {
+            Text("Light").tag(TrendSmoothing.light)
+            Text("Medium").tag(TrendSmoothing.medium)
+            Text("Heavy").tag(TrendSmoothing.heavy)
+            Text("7-day average").tag(TrendSmoothing.sevenDay)
+          }
+        } header: {
+          Text("Trend weight")
+        } footer: {
+          Text(smoothingFooter)
         }
 
         Section {
@@ -94,6 +111,30 @@ struct SettingsView: View {
       } message: {
         Text("Your weigh-ins stay in Apple Health.")
       }
+    }
+  }
+
+  private var forecastFooter: String {
+    let shape =
+      switch model.forecastModel {
+      case .line:
+        "A straight line through your weigh-ins: the same change every week."
+      case .weightedLine:
+        "A straight line that counts your latest weigh-ins more than older ones, so it picks up a change in pace sooner."
+      case .slowing:
+        "The same percentage of your weight every week, so the pace eases as you get lighter. Usually the most realistic for a long goal."
+      case .curve:
+        "A curve that bends with how your pace has been changing. Needs two weeks of weigh-ins, and works best with a longer window."
+      }
+    return "\(shape) The window is how far back it looks: shorter reacts faster, longer is steadier."
+  }
+
+  private var smoothingFooter: String {
+    switch model.trendSmoothing {
+    case .light: "Follows the scale closely: each weigh-in moves the trend 20% of the way to it."
+    case .medium: "Each weigh-in moves the trend 10% of the way to it."
+    case .heavy: "Very steady: each weigh-in moves the trend 5% of the way to it, so it's slow to show change."
+    case .sevenDay: "The plain average of your last 7 days of weigh-ins."
     }
   }
 }

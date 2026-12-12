@@ -22,3 +22,7 @@ starting at 0 (26.0.0, then 26.0.1 for a fix, 26.1.0, and 27.0.0 in January).
 - Charts for weight, body fat, lean mass and BMI, and the fat and lean split of
   the change since the start.
 - Milestone notifications, and home screen and lock screen widgets.
+- Settings for what progress goes by (trend weight or scale reading), how the
+  trend smooths (light, medium, heavy or a 7-day average) and the forecast's
+  shape (straight line, weighted line, slowing or curve), with a likely date
+  range for each milestone.
