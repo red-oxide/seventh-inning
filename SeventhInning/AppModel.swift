@@ -62,7 +62,8 @@ final class AppModel {
     unit = defaults.string(forKey: Keys.unit).flatMap(WeightUnit.init(rawValue:)) ?? .localeDefault
     let window = defaults.integer(forKey: Keys.window)
     projectionWindowDays = window > 0 ? window : 28
-    progressBasis = defaults.string(forKey: Keys.basis).flatMap(ProgressBasis.init(rawValue:)) ?? .trend
+    progressBasis =
+      defaults.string(forKey: Keys.basis).flatMap(ProgressBasis.init(rawValue:)) ?? .trend
     healthConnected = defaults.bool(forKey: Keys.healthRequested)
     if let data = defaults.data(forKey: Keys.goal) {
       goal = try? JSONDecoder().decode(Goal.self, from: data)
@@ -185,7 +186,8 @@ final class AppModel {
       let content = UNMutableNotificationContent()
       let title = milestone.title(mode: goal.milestoneMode, isLoss: goal.isLoss)
       content.title = milestone.kind == .goal ? "Goal reached! 🎉" : "Milestone: \(title)"
-      content.body = "\(progressBasis == .scale ? "A weigh-in reached" : "Your trend weight hit") \(unit.format(milestone.targetKilograms))."
+      content.body =
+        "\(progressBasis == .scale ? "A weigh-in reached" : "Your trend weight hit") \(unit.format(milestone.targetKilograms))."
       content.sound = .default
       let request = UNNotificationRequest(
         identifier: "milestone-\(milestone.id)", content: content, trigger: nil)

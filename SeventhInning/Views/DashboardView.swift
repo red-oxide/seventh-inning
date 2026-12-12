@@ -66,7 +66,9 @@ private struct CurrentCard: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 4) {
             if byScale {
-              Text(latest.map { "Weigh-in · \($0.date.formatted(.relative(presentation: .named)))" } ?? "Weigh-in")
+              Text(
+                latest.map { "Weigh-in · \($0.date.formatted(.relative(presentation: .named)))" }
+                  ?? "Weigh-in")
             } else {
               Text("Trend weight")
               trendInfoButton(trend: current, latest: latest?.kilograms)
@@ -156,8 +158,10 @@ private struct TrendInfo: View {
           : "Progress and milestones go by your scale reading; you can switch to the trend in Settings."
       )
       if let latest {
-        Text("Right now it's \(unit.format(trend)), and your last weigh-in was \(unit.format(latest)).")
-          .foregroundStyle(.secondary)
+        Text(
+          "Right now it's \(unit.format(trend)), and your last weigh-in was \(unit.format(latest))."
+        )
+        .foregroundStyle(.secondary)
       }
     }
     .font(.subheadline)

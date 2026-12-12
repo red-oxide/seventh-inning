@@ -206,7 +206,9 @@ public struct WeightAnalysis: Sendable {
     self.basis = basis
     daily = DailyValues.earliestPerDay(samples, calendar: calendar)
     trend = Trend.smoothed(daily)
-    readings = samples.sorted { $0.date < $1.date }.map { DataPoint(date: $0.date, value: $0.kilograms) }
+    readings = samples.sorted { $0.date < $1.date }.map {
+      DataPoint(date: $0.date, value: $0.kilograms)
+    }
     projection = Projection.fit(daily, windowDays: projectionWindowDays)
 
     guard let goal else {

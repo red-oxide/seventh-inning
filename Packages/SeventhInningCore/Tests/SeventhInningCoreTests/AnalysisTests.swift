@@ -177,13 +177,16 @@ final class AnalysisTests: XCTestCase {
     // Steady at 100 kg, then one light morning at 97.5 kg on day 10.
     var samples = (0..<10).map { WeightSample(date: date(Double($0)), kilograms: 100) }
     samples.append(WeightSample(date: date(10), kilograms: 97.5))
-    let goal = Goal(startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10])
+    let goal = Goal(
+      startDate: day0, startKilograms: 100, targetKilograms: 80, milestonePercents: [10])
 
-    let byTrend = WeightAnalysis(samples: samples, goal: goal, basis: .trend, now: date(11), calendar: calendar)
+    let byTrend = WeightAnalysis(
+      samples: samples, goal: goal, basis: .trend, now: date(11), calendar: calendar)
     XCTAssertFalse(byTrend.milestones[0].isReached, "Trend only moves 10% toward one light reading")
     XCTAssertEqual(try XCTUnwrap(byTrend.currentKilograms), 99.75, accuracy: 1e-9)
 
-    let byScale = WeightAnalysis(samples: samples, goal: goal, basis: .scale, now: date(11), calendar: calendar)
+    let byScale = WeightAnalysis(
+      samples: samples, goal: goal, basis: .scale, now: date(11), calendar: calendar)
     XCTAssertEqual(byScale.milestones[0].reachedOn, date(10))
     XCTAssertEqual(try XCTUnwrap(byScale.currentKilograms), 97.5, accuracy: 1e-9)
     XCTAssertEqual(try XCTUnwrap(byScale.trendKilograms), 99.75, accuracy: 1e-9)
