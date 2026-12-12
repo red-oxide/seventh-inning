@@ -47,20 +47,25 @@ struct DashboardView: View {
 
 private struct CurrentCard: View {
   @Environment(AppModel.self) private var model
+  @State private var showingTrendInfo = false
   let goal: Goal
+  /// Trend weight: what progress, milestones and the forecast go by.
   let current: Double
 
   var body: some View {
     let unit = model.unit
     let progress = goal.progress(at: current)
     let remaining = goal.targetKilograms - current
+    let latest = model.samples.last
 
     Card {
       HStack(alignment: .firstTextBaseline) {
         VStack(alignment: .leading, spacing: 2) {
-          Text("Trend weight").font(.subheadline).foregroundStyle(.secondary)
+          Text(latest.map { "Weigh-in · \($0.date.formatted(.relative(presentation: .named)))" } ?? "Weigh-in")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
           HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(unit.number(current))
+            Text(unit.number(latest?.kilograms ?? current))
               .font(.system(size: 48, weight: .bold, design: .rounded))
             Text(unit.symbol).font(.title3).foregroundStyle(.secondary)
           }
@@ -68,21 +73,27 @@ private struct CurrentCard: View {
         Spacer()
         VStack(alignment: .trailing, spacing: 2) {
           Text("Since start").font(.subheadline).foregroundStyle(.secondary)
-          Text(unit.formatDelta(current - goal.startKilograms)).font(.title3.weight(.semibold))
+          Text(unit.formatDelta((latest?.kilograms ?? current) - goal.startKilograms))
+            .font(.title3.weight(.semibold))
         }
       }
 
-      if let latest = model.samples.last {
-        HStack(spacing: 6) {
-          Text("Last weigh-in \(unit.format(latest.kilograms))")
-          if let fat = latest.bodyFatPercent {
-            Text("· \(fat.formatted(.number.precision(.fractionLength(1))))% fat")
-          }
-          Text("· \(latest.date.formatted(.relative(presentation: .named)))")
+      HStack(spacing: 6) {
+        Text("Trend \(unit.format(current))")
+        if let fat = latest?.bodyFatPercent {
+          Text("· \(fat.formatted(.number.precision(.fractionLength(1))))% fat")
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        Button("About trend weight", systemImage: "info.circle") {
+          showingTrendInfo = true
+        }
+        .labelStyle(.iconOnly)
+        .popover(isPresented: $showingTrendInfo) {
+          TrendInfo(unit: unit, trend: current, latest: latest?.kilograms)
+            .presentationCompactAdaptation(.popover)
+        }
       }
+      .font(.footnote)
+      .foregroundStyle(.secondary)
 
       ProgressView(value: min(max(progress, 0), 1)) {
         HStack {
@@ -98,6 +109,31 @@ private struct CurrentCard: View {
       }
       .tint(.green)
     }
+  }
+}
+
+/// What trend weight is, shown from the ⓘ next to it.
+private struct TrendInfo: View {
+  let unit: WeightUnit
+  let trend: Double
+  let latest: Double?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Trend weight").font(.headline)
+      Text(
+        "Your weight evened out over recent weigh-ins. Day-to-day readings swing with water, salt and food; each new one moves the trend about 10% of the way toward it, so a single heavy or light morning barely shifts it."
+      )
+      Text("Progress, milestones and forecasts all go by the trend, so one lucky weigh-in won't mark a milestone early.")
+      if let latest {
+        Text("Right now it's \(unit.format(trend)), and your last weigh-in was \(unit.format(latest)).")
+          .foregroundStyle(.secondary)
+      }
+    }
+    .font(.subheadline)
+    .fixedSize(horizontal: false, vertical: true)
+    .padding()
+    .frame(width: 300)
   }
 }
 
