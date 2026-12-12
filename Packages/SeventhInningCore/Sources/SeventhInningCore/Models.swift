@@ -221,4 +221,3 @@ public enum TrendSmoothing: String, Codable, CaseIterable, Identifiable, Sendabl
     }
   }
 }
-

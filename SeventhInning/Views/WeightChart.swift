@@ -78,9 +78,9 @@ struct WeightChart: View {
     guard end > projection.anchorDate else { return [] }
     // Enough points that a slowing or curved forecast draws smoothly.
     let steps = 24
-    let span = end.timeIntervalSince(projection.anchorDate)
+    let length = end.timeIntervalSince(projection.anchorDate)
     return (0...steps).map { step in
-      let date = projection.anchorDate.addingTimeInterval(span * Double(step) / Double(steps))
+      let date = projection.anchorDate.addingTimeInterval(length * Double(step) / Double(steps))
       return DataPoint(date: date, value: projection.weight(at: date))
     }
   }

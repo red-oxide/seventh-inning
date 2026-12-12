@@ -126,14 +126,16 @@ struct SettingsView: View {
       case .curve:
         "A curve that bends with how your pace has been changing. Needs two weeks of weigh-ins, and works best with a longer window."
       }
-    return "\(shape) The window is how far back it looks: shorter reacts faster, longer is steadier."
+    return
+      "\(shape) The window is how far back it looks: shorter reacts faster, longer is steadier."
   }
 
   private var smoothingFooter: String {
     switch model.trendSmoothing {
     case .light: "Follows the scale closely: each weigh-in moves the trend 20% of the way to it."
     case .medium: "Each weigh-in moves the trend 10% of the way to it."
-    case .heavy: "Very steady: each weigh-in moves the trend 5% of the way to it, so it's slow to show change."
+    case .heavy:
+      "Very steady: each weigh-in moves the trend 5% of the way to it, so it's slow to show change."
     case .sevenDay: "The plain average of your last 7 days of weigh-ins."
     }
   }
