@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
   name: "SeventhInningCore",
-  platforms: [.iOS(.v18), .macOS(.v15)],
+  platforms: [.iOS(.v18)],
   products: [
     .library(name: "SeventhInningCore", targets: ["SeventhInningCore"])
   ],
