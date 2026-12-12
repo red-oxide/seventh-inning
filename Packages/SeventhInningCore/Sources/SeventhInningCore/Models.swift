@@ -174,3 +174,14 @@ public struct Goal: Codable, Equatable, Sendable {
     isLoss ? kilograms <= threshold : kilograms >= threshold
   }
 }
+
+/// What progress and milestones go by.
+public enum ProgressBasis: String, Codable, CaseIterable, Identifiable, Sendable {
+  /// The smoothed trend weight: steadier, so a light morning doesn't mark a milestone early.
+  case trend
+  /// The scale reading itself: the latest weigh-in, and a milestone counts the first
+  /// time any weigh-in reaches it.
+  case scale
+
+  public var id: String { rawValue }
+}

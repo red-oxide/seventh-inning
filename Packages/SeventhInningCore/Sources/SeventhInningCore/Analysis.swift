@@ -141,7 +141,7 @@ public struct Milestone: Identifiable, Hashable, Sendable {
 
 public enum Milestones {
   public static func build(
-    goal: Goal, trend: [DataPoint], projection: Projection?, calendar: Calendar = .current
+    goal: Goal, readings: [DataPoint], projection: Projection?, calendar: Calendar = .current
   ) -> [Milestone] {
     var targets: [(Milestone.Kind, Double)] = []
     let direction: Double = goal.isLoss ? -1 : 1
@@ -162,7 +162,9 @@ public enum Milestones {
     targets.append((.goal, goal.targetKilograms))
 
     let start = calendar.startOfDay(for: goal.startDate)
-    let sinceStart = trend.filter { $0.date >= start }
+    // A milestone is reached the first time one of these readings (trend values or
+    // scale readings, by the chosen basis) gets to it.
+    let sinceStart = readings.filter { $0.date >= start }
 
     return targets.map { kind, kilograms in
       let reached = sinceStart.first { goal.hasReached(kilograms, at: $0.value) }?.date
@@ -176,7 +178,7 @@ public enum Milestones {
 /// How the current pace compares with the goal's target date.
 public struct Schedule: Equatable, Sendable {
   public let targetDate: Date
-  /// Pace needed from today's trend weight to hit the goal on time (signed, per week).
+  /// Pace needed from the current weight to hit the goal on time (signed, per week).
   public let requiredKilogramsPerWeek: Double
   public let projectedGoalDate: Date?
 
@@ -190,16 +192,23 @@ public struct Schedule: Equatable, Sendable {
 public struct WeightAnalysis: Sendable {
   public let daily: [DataPoint]
   public let trend: [DataPoint]
+  /// Every weigh-in, oldest first, not just one per day.
+  public let readings: [DataPoint]
+  public let basis: ProgressBasis
   public let projection: Projection?
   public let milestones: [Milestone]
   public let schedule: Schedule?
 
   public init(
-    samples: [WeightSample], goal: Goal?, projectionWindowDays: Int = 28, now: Date = .now,
-    calendar: Calendar = .current
+    samples: [WeightSample], goal: Goal?, basis: ProgressBasis = .trend,
+    projectionWindowDays: Int = 28, now: Date = .now, calendar: Calendar = .current
   ) {
+    self.basis = basis
     daily = DailyValues.earliestPerDay(samples, calendar: calendar)
     trend = Trend.smoothed(daily)
+    readings = samples.sorted { $0.date < $1.date }.map {
+      DataPoint(date: $0.date, value: $0.kilograms)
+    }
     projection = Projection.fit(daily, windowDays: projectionWindowDays)
 
     guard let goal else {
@@ -208,9 +217,11 @@ public struct WeightAnalysis: Sendable {
       return
     }
     milestones = Milestones.build(
-      goal: goal, trend: trend, projection: projection, calendar: calendar)
+      goal: goal, readings: basis == .scale ? readings : trend, projection: projection,
+      calendar: calendar)
 
-    if let targetDate = goal.targetDate, targetDate > now, let current = trend.last?.value {
+    let current = basis == .scale ? readings.last?.value : trend.last?.value
+    if let targetDate = goal.targetDate, targetDate > now, let current {
       let weeksLeft = targetDate.timeIntervalSince(now) / secondsPerDay / 7
       let goalDate = milestones.last?.reachedOn ?? milestones.last?.projectedOn
       schedule = Schedule(
@@ -223,8 +234,12 @@ public struct WeightAnalysis: Sendable {
     }
   }
 
+  /// Where you are by the chosen basis: what progress and "to go" use.
+  public var currentKilograms: Double? { basis == .scale ? scaleKilograms : trendKilograms }
   /// Trend weight: the best estimate of where you actually are today.
-  public var currentKilograms: Double? { trend.last?.value }
+  public var trendKilograms: Double? { trend.last?.value }
+  /// The latest weigh-in.
+  public var scaleKilograms: Double? { readings.last?.value }
   public var latestReading: DataPoint? { daily.last }
   public var nextMilestone: Milestone? { milestones.first { !$0.isReached } }
 
