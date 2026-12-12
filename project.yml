@@ -46,6 +46,9 @@ targets:
           - UIInterfaceOrientationPortrait
         NSHealthShareUsageDescription: 7th Inning reads your weight, body fat, lean body mass and BMI from Apple Health, including weigh-ins your Eufy scale syncs through EufyLife, to chart your progress and forecast your milestones.
         NSHealthUpdateUsageDescription: 7th Inning saves weights you enter by hand to Apple Health.
+        # No networking at all, so nothing to declare for export compliance, and
+        # TestFlight doesn't ask about encryption on every build.
+        ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: SeventhInning/SeventhInning.entitlements
       properties:
